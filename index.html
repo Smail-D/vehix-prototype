@@ -1,0 +1,576 @@
+<!doctype html>
+<!--
+  PROTOTYPE JETABLE — ticket #10 « Parcours mobile de départ et de retour du véhicule ».
+  Question : à quoi doit ressembler, sur téléphone, le départ / retour d'un véhicule pour être plus rapide que le papier ?
+  Trois variantes du même parcours, switchables via ?variant=A|B|C et la barre flottante en bas.
+  Aucune persistance, aucun backend, données fictives. Les photos restent dans la mémoire du navigateur.
+  Ne pas fusionner dans master : vit sur la branche prototype/parcours-depart-retour.
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f3d3e">
+<link rel="icon" href="data:,">
+<title>Vehix — prototype départ / retour</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans Arabic",sans-serif;font-size:16px;color:#1b1f23;background:#eef1f3;-webkit-tap-highlight-color:transparent}
+button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
+input,select,textarea{font:inherit}
+#app{max-width:480px;margin:0 auto;min-height:100%;background:#fff;padding-bottom:84px;position:relative}
+.muted{color:#6a737d}.small{font-size:13px}.bold{font-weight:700}.right{text-align:right}
+.row{display:flex;gap:8px;align-items:center}.grow{flex:1}.wrap{flex-wrap:wrap}
+.hidden{display:none!important}
+.ar{direction:rtl;font-family:"Noto Sans Arabic",Tahoma,sans-serif}
+img.ph{width:100%;height:100%;object-fit:cover;display:block}
+
+/* ---------- Barre de prototype (pas dans le design évalué) ---------- */
+#proto-bar{position:fixed;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:1000;display:flex;align-items:center;gap:2px;background:#111;color:#fff;border-radius:999px;padding:4px;box-shadow:0 6px 20px rgba(0,0,0,.35);font-size:14px;border:2px dashed #ffd400}
+#proto-bar button{width:40px;height:40px;border-radius:999px;font-size:18px;color:#fff}
+#proto-bar button:active{background:#333}
+#proto-bar .lbl{padding:0 8px;white-space:nowrap;font-weight:600}
+#proto-bar .lbl small{display:block;font-weight:400;font-size:11px;color:#ffd400;text-align:center}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:2000;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:#fff;width:100%;max-width:480px;max-height:88vh;overflow:auto;border-radius:18px 18px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom))}
+.sheet h2{font-size:20px;margin-bottom:10px}
+.sheet p,.sheet li{margin-bottom:8px;line-height:1.4}
+.sheet ul{padding-left:20px}
+.sheet pre{font-size:12px;background:#f6f8fa;padding:10px;border-radius:8px;white-space:pre-wrap;word-break:break-word}
+.btn-main{display:block;width:100%;padding:16px;border-radius:12px;background:#0f3d3e;color:#fff;font-weight:700;font-size:17px;text-align:center;text-decoration:none}
+.btn-main[disabled]{opacity:.35}
+.btn-wa{background:#25d366;color:#fff}
+.btn-sec{display:block;width:100%;padding:13px;border-radius:12px;background:#eef1f3;font-weight:600;text-align:center}
+
+/* composants partagés */
+.fuel{display:flex;gap:4px}
+.fuel button{flex:1;height:44px;border-radius:6px;background:#e1e4e8;font-size:11px;color:#586069}
+.fuel button.on{background:#f0a500;color:#fff}
+.fuel-lbl{display:flex;justify-content:space-between;font-size:12px;color:#6a737d;margin-top:4px}
+.sigwrap{position:relative;border:2px dashed #c8cdd2;border-radius:12px;background:#fafbfc;height:180px;touch-action:none}
+.sigwrap canvas{width:100%;height:100%;display:block;touch-action:none}
+.sigwrap .hint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#9aa1a8;pointer-events:none}
+.sigwrap .clr{position:absolute;top:6px;right:8px;font-size:13px;color:#0366d6;padding:4px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:10px 14px;border-radius:999px;background:#eef1f3;font-weight:600;font-size:15px}
+.chip.on{background:#0f3d3e;color:#fff}
+.field{display:block;margin-bottom:14px}
+.field>span{display:block;font-size:13px;color:#586069;margin-bottom:4px;font-weight:600}
+.inp{width:100%;padding:13px 12px;border:1.5px solid #d1d5da;border-radius:10px;font-size:18px;background:#fff}
+.inp:focus{outline:none;border-color:#0f3d3e}
+.check{display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:10px;background:#f6f8fa;margin-bottom:10px}
+.check input{width:24px;height:24px;flex:none;margin-top:1px}
+.warn{background:#fff8e1;border-left:4px solid #f0a500;padding:10px 12px;border-radius:6px;font-size:14px;margin:10px 0}
+.ok{background:#e6f7ed;border-left:4px solid #22863a;padding:10px 12px;border-radius:6px;font-size:14px;margin:10px 0}
+.wa-preview{background:#e5ddd5;border-radius:12px;padding:12px}
+.wa-preview .b{background:#dcf8c6;border-radius:8px;padding:8px 10px;font-size:14px;white-space:pre-wrap;line-height:1.35;max-width:92%;margin-left:auto}
+.timer{font-variant-numeric:tabular-nums}
+.car-svg{width:100%;max-width:300px;display:block;margin:0 auto}
+.car-svg .z{fill:rgba(15,61,62,.06);stroke:rgba(15,61,62,.25);stroke-width:1;cursor:pointer}
+.car-svg .z:active{fill:rgba(15,61,62,.2)}
+.car-svg .z.sel{fill:rgba(240,165,0,.35)}
+
+/* ================= VARIANTE A : assistant pas à pas ================= */
+.va-top{background:#0f3d3e;color:#fff;padding:14px 16px 12px;position:sticky;top:0;z-index:5}
+.va-top .t{font-size:13px;opacity:.8}
+.va-top h1{font-size:21px;margin:2px 0 10px}
+.va-prog{display:flex;gap:3px}
+.va-prog i{flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.25)}
+.va-prog i.on{background:#ffd166}
+.va-body{padding:18px 16px}
+.va-body h2{font-size:22px;margin-bottom:4px}
+.va-body .lead{color:#586069;margin-bottom:16px}
+.va-foot{position:sticky;bottom:72px;padding:10px 16px;background:linear-gradient(transparent,#fff 30%);display:flex;gap:10px}
+.va-foot .btn-sec{width:auto;padding:16px 18px}
+.va-home{padding:24px 16px}
+.va-home .big{display:block;width:100%;text-align:left;padding:22px 18px;border-radius:16px;margin-bottom:14px;color:#fff}
+.va-home .big b{display:block;font-size:22px}
+.va-home .big span{opacity:.85;font-size:14px}
+.va-list button{display:block;width:100%;text-align:left;padding:14px;border:1.5px solid #e1e4e8;border-radius:12px;margin-bottom:10px}
+.va-list button.on{border-color:#0f3d3e;background:#f0f7f7}
+.va-shots{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.va-shot{aspect-ratio:4/3;border-radius:12px;background:#f1f3f5;border:2px dashed #c8cdd2;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;position:relative;font-size:14px;color:#586069}
+.va-shot.done{border:2px solid #22863a}
+.va-shot .lab{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.55);color:#fff;font-size:12px;padding:3px 6px}
+.va-cmp{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px}
+.va-cmp div{aspect-ratio:4/3;border-radius:8px;overflow:hidden;background:#f1f3f5;position:relative;display:flex;align-items:center;justify-content:center;font-size:12px;color:#586069;border:2px dashed #c8cdd2}
+.va-cmp small{position:absolute;top:4px;left:4px;background:rgba(0,0,0,.6);color:#fff;border-radius:4px;padding:1px 5px;font-size:11px}
+.va-recap{border:1px solid #e1e4e8;border-radius:12px}
+.va-recap div{display:flex;justify-content:space-between;padding:10px 12px;border-bottom:1px solid #eef1f3;font-size:15px;gap:10px}
+.va-recap div:last-child{border:0}
+.va-done{text-align:center;padding:30px 16px}
+.va-done .ico{font-size:60px}
+
+/* ================= VARIANTE B : fiche unique + schéma ================= */
+#app.vb{background:#f7f5ef}
+.vb-head{padding:14px 16px;background:#fffdf7;border-bottom:3px double #b9b2a0;position:sticky;top:0;z-index:5}
+.vb-head .row{justify-content:space-between}
+.vb-head h1{font-size:17px;text-transform:uppercase;letter-spacing:.04em}
+.vb-tabs{display:flex;margin-top:10px;border:1.5px solid #3b3a36;border-radius:8px;overflow:hidden}
+.vb-tabs button{flex:1;padding:9px;font-weight:700}
+.vb-tabs button.on{background:#3b3a36;color:#fffdf7}
+.vb-sec{margin:12px;background:#fffdf7;border:1px solid #d8d2c2;border-radius:6px}
+.vb-sec>h3{font-size:12px;text-transform:uppercase;letter-spacing:.06em;padding:8px 12px;border-bottom:1px solid #e7e1d2;display:flex;justify-content:space-between;color:#3b3a36}
+.vb-sec>h3 em{font-style:normal;color:#22863a}
+.vb-sec>h3 em.todo{color:#b08800}
+.vb-in{padding:12px}
+.vb-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.vb-sel{width:100%;padding:12px;border:1.5px solid #c9c2b0;border-radius:6px;background:#fff;font-size:16px}
+.vb-dmg{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px dashed #e0dac9;font-size:14px}
+.vb-dmg .th{width:48px;height:36px;border-radius:4px;overflow:hidden;background:#eee;flex:none}
+.vb-dmg .dot{width:12px;height:12px;border-radius:50%;flex:none}
+.vb-foot{position:sticky;bottom:72px;margin:0 12px;padding:10px;background:#3b3a36;color:#fffdf7;border-radius:10px;display:flex;align-items:center;gap:10px}
+.vb-foot button{background:#ffd166;color:#3b3a36;padding:12px 14px;border-radius:8px;font-weight:800}
+.vb-foot button[disabled]{opacity:.4}
+.vb-pop{background:#fffdf7;border-radius:14px 14px 0 0}
+
+/* ================= VARIANTE C : fil de discussion ================= */
+#app.vc{background:#e5ddd5}
+.vc-head{background:#075e54;color:#fff;padding:10px 14px;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:5}
+.vc-head .av{width:38px;height:38px;border-radius:50%;background:#25d366;display:flex;align-items:center;justify-content:center;font-weight:800}
+.vc-head .n{font-weight:700}
+.vc-thread{padding:12px 10px 8px;display:flex;flex-direction:column;gap:6px}
+.vc-b{max-width:85%;padding:8px 10px;border-radius:8px;font-size:15px;line-height:1.35;box-shadow:0 1px .5px rgba(0,0,0,.13);white-space:pre-wrap}
+.vc-b.bot{background:#fff;align-self:flex-start;border-top-left-radius:0}
+.vc-b.me{background:#dcf8c6;align-self:flex-end;border-top-right-radius:0}
+.vc-b .tm{display:block;text-align:right;font-size:11px;color:#8a9399;margin-top:2px}
+.vc-b img{border-radius:6px;max-width:100%;display:block}
+.vc-pics{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
+.vc-pics img,.vc-pics div{aspect-ratio:1;object-fit:cover;width:100%;border-radius:4px}
+.vc-reply{position:sticky;bottom:64px;background:#f0f0f0;padding:10px;border-top:1px solid #ddd}
+.vc-reply .chips .chip{background:#fff;border:1.5px solid #075e54;color:#075e54}
+.vc-reply .chip.pri{background:#075e54;color:#fff}
+.vc-send{display:flex;gap:8px}
+.vc-send .inp{border-radius:999px;font-size:17px;padding:11px 16px}
+.vc-send button{width:48px;height:48px;border-radius:50%;background:#075e54;color:#fff;font-size:20px;flex:none}
+.vc-cam{display:flex;gap:8px;align-items:center}
+.vc-cam .camb{width:58px;height:58px;border-radius:50%;background:#075e54;color:#fff;font-size:26px;flex:none}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="proto-bar">
+  <button id="pb-prev" aria-label="Variante précédente">◀</button>
+  <div class="lbl" id="pb-lbl"></div>
+  <button id="pb-next" aria-label="Variante suivante">▶</button>
+  <button id="pb-info" aria-label="Aide et données" style="font-size:15px">ⓘ</button>
+</div>
+<input type="file" id="cam" accept="image/*" capture="environment" class="hidden">
+<script>
+/* ------------------------------------------------------------------ */
+/* Données fictives et paramètres d'agence                             */
+/* ------------------------------------------------------------------ */
+const AGENCE = {
+  nom: 'Agence pilote (démo)',
+  carbHuitieme: 70, // MAD par huitième de réservoir manquant — paramètre agence
+  cat: { Citadine:{caution:3000,franchise:5000}, Berline:{caution:5000,franchise:8000}, SUV:{caution:8000,franchise:10000} }
+};
+const RESAS = [
+  {id:'R-1042',client:'Youssef Bennani',tel:'06 •• •• 12 34',veh:'Dacia Logan',immat:'12345-A-6',cat:'Citadine',km:48210,debut:'29/12 10:00',fin:'02/01 10:00',jours:4,prix:1200},
+  {id:'R-1043',client:'Nadia Alaoui',tel:'06 •• •• 56 78',veh:'Peugeot 301',immat:'54321-B-1',cat:'Berline',km:72930,debut:'29/12 11:30',fin:'04/01 11:30',jours:6,prix:2100},
+  {id:'R-1044',client:'Société Atlas Logistique',tel:'05 •• •• 90 11',veh:'Hyundai Tucson',immat:'88812-D-26',cat:'SUV',km:20455,debut:'29/12 15:00',fin:'30/12 15:00',jours:1,prix:650}
+];
+const LOCS = [
+  {id:'C-2026-0131',client:'Salma El Idrissi',tel:'06 •• •• 44 02',veh:'Renault Clio 5',immat:'67890-B-1',cat:'Citadine',kmD:31200,carbD:6,caution:3000,cautionMode:'Espèces',feuillet:'004512',depart:'22/12 18:30',finPrevue:'29/12 18:00',
+   degatsD:[{zone:'Arrière droit',type:'Rayure',note:'5 cm, déjà présente'}]},
+  {id:'C-2026-0129',client:'Karim Tazi',tel:'06 •• •• 31 77',veh:'Dacia Duster',immat:'40213-H-6',cat:'SUV',kmD:65010,carbD:8,caution:8000,cautionMode:'Chèque',feuillet:'004509',depart:'20/12 09:00',finPrevue:'29/12 12:00',degatsD:[]}
+];
+const ZONES = [['Avant gauche','Avant','Avant droit'],['Côté gauche','Toit / vitres','Côté droit'],['Arrière gauche','Arrière','Arrière droit']];
+const ZONES_PLUS = ['Intérieur','Jantes / pneus','Pare-brise'];
+const DMG_TYPES = {Rayure:300,Bosse:800,Impact:400,Casse:1500,'Tache intérieur':200};
+const ANGLES = ['Avant','Avant droit','Côté droit','Arrière','Côté gauche','Avant gauche','Compteur','Intérieur'];
+const CAUTION_MODES = ['Espèces','Chèque','Empreinte CB','Virement'];
+
+/* ------------------------------------------------------------------ */
+/* Utilitaires                                                         */
+/* ------------------------------------------------------------------ */
+const qs = new URLSearchParams(location.search);
+const VARIANTS = ['A','B','C'];
+const NAMES = {A:'Assistant pas à pas',B:'Fiche unique + schéma',C:'Fil de discussion'};
+let cur = VARIANTS.includes((qs.get('variant')||'').toUpperCase()) ? qs.get('variant').toUpperCase() : 'A';
+let demoPhotos = qs.get('photos') === 'demo' || !(('ontouchstart' in window) || navigator.maxTouchPoints > 0);
+const MAD = n => Math.round(n||0).toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g,' ') + ' MAD';
+const KM = n => (n||n===0) ? Math.round(n).toLocaleString('fr-FR').replace(/[\u202f\u00a0]/g,' ') + ' km' : '—';
+const esc = s => String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const now = () => new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+const huit = n => n===8 ? 'Plein' : n===0 ? 'Vide' : n+'/8';
+const app = document.getElementById('app');
+
+function fresh(){
+  return {mode:null, step:0, t0:null, tEnd:null,
+    resa:null, piecesOk:false, conducteur2:'', photos:{}, extraPhotos:[], km:'', carb:null,
+    cautionMontant:null, cautionMode:null, feuillet:'', degats:[], sig:null, sent:false, heure:null,
+    loc:null, kmR:'', carbR:null, photosR:{}, degatsR:[], decision:null, retenueManuelle:null,
+    chat:[], zoneSel:null, popup:null};
+}
+let S = fresh();
+
+function placeholder(label){
+  const hue = (label.length*37)%360;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="hsl(${hue},18%,72%)"/><path d="M70 200 q20-60 80-70 l40-40 h80 l40 40 q50 5 60 70 z" fill="hsl(${hue},20%,45%)"/><circle cx="120" cy="205" r="28" fill="#222"/><circle cx="290" cy="205" r="28" fill="#222"/><text x="200" y="45" font-family="sans-serif" font-size="26" text-anchor="middle" fill="#fff">${label} (photo simulée)</text></svg>`;
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+let camCb = null;
+document.getElementById('cam').addEventListener('change', e => {
+  const f = e.target.files[0]; e.target.value='';
+  if (f && camCb) { camCb(URL.createObjectURL(f)); }
+});
+function takePhoto(label, cb){
+  if (demoPhotos) { cb(placeholder(label)); return; }
+  camCb = url => { cb(url); };
+  document.getElementById('cam').click();
+}
+function startTimer(){ if(!S.t0) S.t0 = Date.now(); }
+function elapsed(){ if(!S.t0) return '0:00'; const s=Math.floor(((S.tEnd||Date.now())-S.t0)/1000); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
+setInterval(()=>document.querySelectorAll('.timer').forEach(e=>e.textContent='⏱ '+elapsed()),1000);
+
+function fuelHTML(val, fn, ghost){
+  let h='<div class="fuel">';
+  for(let i=0;i<=8;i++) h+=`<button class="${val!==null&&i<=val&&i>0||val===0&&i===0?'on':''}" style="${ghost===i?'outline:3px solid #0366d6;outline-offset:-3px':''}" onclick="${fn}(${i})">${i===0?'0':i===8?'P':i}</button>`;
+  return h+'</div><div class="fuel-lbl"><span>Vide</span><span>'+(val===null?'Touchez le niveau':huit(val))+(ghost!=null?' · départ : '+huit(ghost):'')+'</span><span>Plein</span></div>';
+}
+function sigHTML(){ return `<div class="sigwrap"><canvas class="sig"></canvas><div class="hint ${S.sig?'hidden':''}">Le client signe ici avec le doigt</div><button class="clr" onclick="S.sig=null;render()">Effacer</button></div>`; }
+function mountSig(){
+  const c = app.querySelector('canvas.sig'); if(!c) return;
+  const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio||1;
+  c.width = r.width*dpr; c.height = r.height*dpr;
+  const x = c.getContext('2d'); x.scale(dpr,dpr); x.lineWidth=2.4; x.lineCap='round'; x.strokeStyle='#1b1f23';
+  if (S.sig){ const im=new Image(); im.onload=()=>x.drawImage(im,0,0,r.width,r.height); im.src=S.sig; }
+  let drawing=false;
+  const p = e => { const b=c.getBoundingClientRect(); return [e.clientX-b.left,e.clientY-b.top]; };
+  c.onpointerdown = e => { drawing=true; c.setPointerCapture(e.pointerId); const [a,b]=p(e); x.beginPath(); x.moveTo(a,b); c.parentNode.querySelector('.hint').classList.add('hidden'); };
+  c.onpointermove = e => { if(!drawing) return; const [a,b]=p(e); x.lineTo(a,b); x.stroke(); };
+  c.onpointerup = c.onpointercancel = () => { if(!drawing) return; drawing=false; S.sig=c.toDataURL(); if(window.onSigned) window.onSigned(); };
+}
+function carSVG(onZone, marks){
+  // vue de dessus : 3×3 zones + repères des dégâts
+  const W=300,H=420, X=[40,110,190,260], Y=[30,150,280,400];
+  let z='';
+  ZONES.forEach((row,ri)=>row.forEach((name,ci)=>{
+    z+=`<rect class="z ${S.zoneSel===name?'sel':''}" x="${X[ci]}" y="${Y[ri]}" width="${X[ci+1]-X[ci]}" height="${Y[ri+1]-Y[ri]}" onclick="${onZone}('${name}')"/>`;
+  }));
+  let m='';
+  (marks||[]).forEach(d=>{
+    let pos=null; ZONES.forEach((row,ri)=>row.forEach((n,ci)=>{ if(n===d.zone) pos=[(X[ci]+X[ci+1])/2,(Y[ri]+Y[ri+1])/2]; }));
+    if(pos){ const k=(marks.filter(o=>o.zone===d.zone).indexOf(d)); m+=`<circle cx="${pos[0]+k*16-8}" cy="${pos[1]}" r="9" fill="${d.color}" stroke="#fff" stroke-width="2" pointer-events="none"/>`; }
+  });
+  return `<svg class="car-svg" viewBox="0 0 ${W} ${H}">
+    <rect x="45" y="35" width="210" height="360" rx="70" fill="#dfe3e6" stroke="#59636b" stroke-width="3"/>
+    <rect x="70" y="120" width="160" height="60" rx="14" fill="#b6c3cc"/><rect x="72" y="300" width="156" height="45" rx="12" fill="#b6c3cc"/>
+    <rect x="25" y="85" width="22" height="50" rx="6" fill="#333"/><rect x="253" y="85" width="22" height="50" rx="6" fill="#333"/>
+    <rect x="25" y="290" width="22" height="50" rx="6" fill="#333"/><rect x="253" y="290" width="22" height="50" rx="6" fill="#333"/>
+    <text x="150" y="22" text-anchor="middle" font-size="13" fill="#59636b">▲ AVANT</text>
+    <text x="150" y="416" text-anchor="middle" font-size="13" fill="#59636b">ARRIÈRE</text>
+    ${z}${m}</svg>`;
+}
+
+/* calculs du retour */
+function retourCalc(){
+  const L=S.loc; if(!L) return {};
+  const p=AGENCE.cat[L.cat];
+  const kmR=parseInt(S.kmR)||null;
+  const manque = S.carbR===null ? 0 : Math.max(0, L.carbD - S.carbR);
+  const fraisCarb = manque*AGENCE.carbHuitieme;
+  const totDegats = S.degatsR.reduce((a,d)=>a+(+d.montant||0),0);
+  const degatsPlaf = Math.min(totDegats, p.franchise);
+  let retenue = Math.min(L.caution, fraisCarb + degatsPlaf);
+  if (S.retenueManuelle!==null) retenue = Math.min(L.caution, Math.max(0, +S.retenueManuelle||0));
+  return {kmR, parcourus: kmR? kmR-L.kmD : null, manque, fraisCarb, totDegats, degatsPlaf, franchise:p.franchise, retenue, rendu: L.caution-retenue, kmIncoherent: kmR!==null && kmR<L.kmD};
+}
+function contratMsg(){
+  const R=S.resa;
+  return `Bonjour ${R.client.split(' ')[0]},\nVoici votre contrat de location ${AGENCE.nom} :\n🚗 ${R.veh} — ${R.immat}\n📅 Du ${R.debut} au ${R.fin}\n💰 ${MAD(R.prix)} TTC · caution reçue ${MAD(S.cautionMontant)} (${S.cautionMode||'—'})\n📄 Contrat FR/AR : https://vehix.ma/c/demo-${R.id}\n\nمرحبا، هذا عقد كراء السيارة الخاص بكم.`;
+}
+function recuMsg(){
+  const L=S.loc, c=retourCalc();
+  return `Bonjour ${L.client.split(' ')[0]},\nRestitution du ${L.veh} (${L.immat}) enregistrée à ${S.heure||now()}.\n📏 ${KM(c.kmR)} (${KM(c.parcourus)} parcourus)\n💰 Caution ${MAD(L.caution)} : ${S.decision==='attente'?'conservée en attente du devis garage':MAD(c.rendu)+' rendus'+(c.retenue?', '+MAD(c.retenue)+' retenus':'')}\n📄 Reçu : https://vehix.ma/r/demo-${L.id}\nMerci et à bientôt !`;
+}
+const waLink = msg => 'https://wa.me/?text=' + encodeURIComponent(msg);
+function departOk(){ return S.resa && S.piecesOk && Object.keys(S.photos).length>=4 && S.km && S.carb!==null && S.cautionMontant && S.cautionMode && S.feuillet && S.sig; }
+
+/* ------------------------------------------------------------------ */
+/* VARIANTE A — Assistant pas à pas (un écran = une action)            */
+/* ------------------------------------------------------------------ */
+const A = {
+  depSteps:['Réservation','Pièces','Photos','Compteur','Caution','Feuillet','Signature','Envoi'],
+  retSteps:['Location','Compteur','Photos','Dégâts','Caution','Signature'],
+  render(){
+    app.className='va';
+    if(!S.mode) return A.home();
+    const steps = S.mode==='depart'?A.depSteps:A.retSteps;
+    const done = S.mode==='depart' ? S.sent : S.step>=steps.length;
+    if(done) return A.done();
+    const [body, ok] = (S.mode==='depart'?A.dep:A.ret)[S.step]();
+    const last = S.step===steps.length-1;
+    app.innerHTML = `
+      <div class="va-top"><div class="row"><div class="t grow">${S.mode==='depart'?'Départ':'Retour'} · étape ${S.step+1}/${steps.length}</div><div class="t timer">⏱ ${elapsed()}</div><button class="t" onclick="if(confirm('Abandonner ce parcours ?')){S=fresh();render()}">✕</button></div>
+      <h1>${steps[S.step]}</h1><div class="va-prog">${steps.map((s,i)=>`<i class="${i<=S.step?'on':''}"></i>`).join('')}</div></div>
+      <div class="va-body">${body}</div>
+      <div class="va-foot">${S.step>0?'<button class="btn-sec" onclick="S.step--;render()">←</button>':''}
+      ${S.mode==='depart'&&last ? '' : `<button class="btn-main grow" ${ok?'':'disabled'} onclick="A.next()">${S.mode==='retour'&&last?'Clôturer la location':'Suivant'}</button>`}</div>`;
+    mountSig();
+  },
+  next(){ if(S.mode==='retour' && S.step===A.retSteps.length-1){ S.heure=now(); S.tEnd=Date.now(); } S.step++; render(); window.scrollTo(0,0); },
+  home(){
+    app.innerHTML = `<div class="va-home">
+      <p class="muted small">${AGENCE.nom}</p><h1 style="font-size:26px;margin:4px 0 20px">Bonjour 👋<br>Que faites-vous ?</h1>
+      <button class="big" style="background:#0f3d3e" onclick="S.mode='depart';startTimer();render()"><b>🚗 Remettre une voiture</b><span>${RESAS.length} départs prévus aujourd’hui</span></button>
+      <button class="big" style="background:#b5523b" onclick="S.mode='retour';startTimer();render()"><b>🔑 Récupérer une voiture</b><span>${LOCS.length} retours attendus aujourd’hui</span></button>
+      <p class="muted small">Un écran = une action. Gros boutons, pensé pour le parking.</p></div>`;
+  },
+  dep:[
+    ()=>[`<p class="lead">Quel client part maintenant ?</p><div class="va-list">${RESAS.map(r=>`<button class="${S.resa===r?'on':''}" onclick="S.resa=RESAS.find(x=>x.id==='${r.id}');S.cautionMontant=AGENCE.cat[S.resa.cat].caution;render()"><b>${r.client}</b><br><span class="small muted">${r.veh} · ${r.immat} · ${r.debut} → ${r.fin}</span></button>`).join('')}</div>`, !!S.resa],
+    ()=>[`<p class="lead">Vérifiez les originaux au comptoir. Vehix ne garde aucune copie.</p>
+      <label class="check"><input type="checkbox" ${S.piecesOk?'checked':''} onchange="S.piecesOk=this.checked;render()"><span><b>Permis et pièce d’identité vérifiés</b><br><span class="small muted">Originaux présentés, pas de photo, pas de scan.</span></span></label>
+      <label class="field"><span>Conducteur additionnel (facultatif)</span><input class="inp" value="${esc(S.conducteur2)}" placeholder="Nom et prénom" oninput="S.conducteur2=this.value"></label>`, S.piecesOk],
+    ()=>[`<p class="lead">Faites le tour de la voiture. Au moins 4 photos. ${Object.keys(S.photos).length}/${ANGLES.length} prises.</p>
+      <div class="va-shots">${ANGLES.map(a=>`<button class="va-shot ${S.photos[a]?'done':''}" onclick="takePhoto('${a}',u=>{S.photos['${a}']=u;render()})">${S.photos[a]?`<img class="ph" src="${S.photos[a]}">`:'<span style="font-size:26px">📷</span>'}<span class="lab">${a}</span></button>`).join('')}</div>
+      <button class="btn-sec" style="margin-top:12px" onclick="A.addDmg()">+ Signaler un dégât existant (${S.degats.length})</button>
+      ${S.degats.map(d=>`<div class="small" style="margin-top:6px">• ${d.zone} — ${d.type}</div>`).join('')}`, Object.keys(S.photos).length>=4],
+    ()=>[`<label class="field"><span>Kilométrage au compteur</span><input class="inp" inputmode="numeric" value="${esc(S.km)}" placeholder="${S.resa.km}" oninput="S.km=this.value.replace(/\\D/g,'');this.value=S.km;document.querySelector('.va-foot .btn-main').disabled=!(S.km&&S.carb!==null)"></label>
+      <p class="small muted" style="margin:-8px 0 16px">Dernier relevé connu : ${KM(S.resa.km)}</p>
+      <div class="field"><span class="small bold muted">Carburant</span>${fuelHTML(S.carb,'A.fuel')}</div>`, S.km && S.carb!==null],
+    ()=>[`<p class="lead">Caution ${S.resa.cat} prévue par l’agence : <b>${MAD(AGENCE.cat[S.resa.cat].caution)}</b> · franchise ${MAD(AGENCE.cat[S.resa.cat].franchise)}</p>
+      <label class="field"><span>Montant reçu</span><input class="inp" inputmode="numeric" value="${S.cautionMontant??''}" oninput="S.cautionMontant=+this.value.replace(/\\D/g,'')||null"></label>
+      <div class="field"><span class="small bold muted">Mode</span><div class="chips">${CAUTION_MODES.map(m=>`<button class="chip ${S.cautionMode===m?'on':''}" onclick="S.cautionMode='${m}';render()">${m}</button>`).join('')}</div></div>`, S.cautionMontant && S.cautionMode],
+    ()=>[`<p class="lead">Remplissez le carnet papier comme d’habitude, puis notez son numéro ici pour retrouver la location.</p>
+      <label class="field"><span>N° du feuillet (carnet à duplicata)</span><input class="inp" inputmode="numeric" value="${esc(S.feuillet)}" placeholder="ex. 004513" oninput="S.feuillet=this.value;document.querySelector('.va-foot .btn-main').disabled=!S.feuillet"></label>
+      <div class="warn">Le carnet papier reste obligatoire en V1 (feuille de circulation + feuille d’archives).</div>`, !!S.feuillet],
+    ()=>{ window.onSigned=()=>{document.querySelector('.va-foot .btn-main').disabled=false}; return [`
+      <div class="va-recap">
+        <div><span>Client</span><b>${S.resa.client}</b></div><div><span>Véhicule</span><b>${S.resa.veh}</b></div>
+        <div><span>Période</span><b>${S.resa.debut} → ${S.resa.fin}</b></div><div><span>Compteur</span><b>${KM(S.km)} · ${huit(S.carb)}</b></div>
+        <div><span>Photos / dégâts</span><b>${Object.keys(S.photos).length} / ${S.degats.length}</b></div><div><span>Prix TTC</span><b>${MAD(S.resa.prix)}</b></div>
+        <div><span>Caution</span><b>${MAD(S.cautionMontant)} · ${S.cautionMode}</b></div><div><span>Feuillet</span><b>N° ${esc(S.feuillet)}</b></div>
+      </div><p class="small muted" style="margin:12px 0 6px">« J’ai pris connaissance du contrat et de l’état du véhicule. » <span class="ar">اطلعت على العقد وحالة السيارة</span></p>${sigHTML()}`, !!S.sig]; },
+    ()=>{ S.heure=S.heure||now(); return [`<div class="ok">✅ Contrat prêt — départ enregistré à ${S.heure}</div>
+      <p class="small muted" style="margin-bottom:6px">Message pour ${S.resa.client} (${S.resa.tel}) :</p>
+      <div class="wa-preview"><div class="b">${esc(contratMsg())}</div></div>
+      <a class="btn-main btn-wa" style="margin-top:14px" href="${waLink(contratMsg())}" target="_blank" onclick="S.sent=true;S.tEnd=Date.now();setTimeout(render,300)">Envoyer par WhatsApp</a>
+      <button class="btn-sec" style="margin-top:8px" onclick="S.sent=true;S.tEnd=Date.now();render()">Le client n’a pas WhatsApp — terminer</button>`, true]; }
+  ],
+  ret:[
+    ()=>[`<p class="lead">Quelle voiture revient ?</p><div class="va-list">${LOCS.map(l=>`<button class="${S.loc===l?'on':''}" onclick="S.loc=LOCS.find(x=>x.id==='${l.id}');render()"><b>${l.veh} · ${l.immat}</b><br><span class="small muted">${l.client} · retour prévu ${l.finPrevue} · caution ${MAD(l.caution)} (${l.cautionMode})</span></button>`).join('')}</div>`, !!S.loc],
+    ()=>{ const c=retourCalc(); return [`<label class="field"><span>Kilométrage au retour</span><input class="inp" inputmode="numeric" value="${esc(S.kmR)}" placeholder="départ : ${S.loc.kmD}" onchange="S.kmR=this.value.replace(/\\D/g,'');render()"></label>
+      ${c.kmR?`<p class="small ${c.kmIncoherent?'':'muted'}" style="margin:-8px 0 14px">${c.kmIncoherent?'⚠️ Inférieur au départ ('+KM(S.loc.kmD)+')':KM(c.parcourus)+' parcourus depuis le départ'}</p>`:''}
+      <div class="field"><span class="small bold muted">Carburant</span>${fuelHTML(S.carbR,'A.fuelR',S.loc.carbD)}</div>
+      ${c.manque?`<div class="warn">Manque ${c.manque}/8 → ${MAD(c.fraisCarb)} (${AGENCE.carbHuitieme} MAD le huitième)</div>`:''}`, S.kmR && S.carbR!==null && !c.kmIncoherent]; },
+    ()=>[`<p class="lead">Reprenez les mêmes angles qu’au départ et comparez.</p>${['Avant','Côté droit','Arrière','Côté gauche'].map(a=>`<div class="va-cmp"><div><img class="ph" src="${placeholder(a)}"><small>Départ ${S.loc.depart}</small></div><div onclick="takePhoto('${a}',u=>{S.photosR['${a}']=u;render()})" style="${S.photosR[a]?'border:2px solid #22863a':''}">${S.photosR[a]?`<img class="ph" src="${S.photosR[a]}">`:'📷 '+a}<small>Retour</small></div></div>`).join('')}`, Object.keys(S.photosR).length>=1],
+    ()=>[`${S.loc.degatsD.length?`<p class="small muted">Déjà notés au départ : ${S.loc.degatsD.map(d=>d.zone+' ('+d.type+')').join(', ')}</p>`:'<p class="small muted">Aucun dégât noté au départ.</p>'}
+      <p class="lead" style="margin-top:10px">Nouveaux dégâts ?</p>
+      ${S.degatsR.map((d,i)=>`<div class="check"><span class="grow"><b>${d.zone}</b> — ${d.type}</span><input class="inp" style="width:110px;font-size:16px;padding:8px" inputmode="numeric" value="${d.montant}" onchange="S.degatsR[${i}].montant=+this.value||0;render()"><span class="small">MAD</span></div>`).join('')}
+      <button class="btn-sec" onclick="A.addDmg(true)">+ Ajouter un dégât</button>
+      ${S.degatsR.length?'<p class="small muted" style="margin-top:8px">Montants estimés, modifiables.</p>':''}`, true],
+    ()=>{ const c=retourCalc(), L=S.loc; return [`
+      <div class="va-recap"><div><span>Caution reçue</span><b>${MAD(L.caution)} · ${L.cautionMode}</b></div>
+      <div><span>Carburant manquant</span><b>${MAD(c.fraisCarb)}</b></div><div><span>Dégâts (franchise ${MAD(c.franchise)})</span><b>${MAD(c.degatsPlaf)}</b></div>
+      <div style="background:#f6f8fa"><span>À retenir</span><b>${MAD(c.retenue)}</b></div><div style="background:#e6f7ed"><span>À rendre au client</span><b>${MAD(c.rendu)}</b></div></div>
+      <div class="field" style="margin-top:14px"><span class="small bold muted">Décision</span><div class="chips">
+      <button class="chip ${S.decision==='rendre'?'on':''}" onclick="S.decision='rendre';render()">${c.retenue?'Retenir et rendre le reste':'Tout rendre'}</button>
+      <button class="chip ${S.decision==='attente'?'on':''}" onclick="S.decision='attente';render()">Garder en attente du devis</button></div></div>
+      <label class="field"><span>Corriger la retenue (facultatif)</span><input class="inp" inputmode="numeric" placeholder="${c.retenue}" value="${S.retenueManuelle??''}" onchange="S.retenueManuelle=this.value===''?null:+this.value;render()"></label>`, !!S.decision]; },
+    ()=>{ window.onSigned=()=>{document.querySelector('.va-foot .btn-main').disabled=false}; return [`<p class="lead">Le client confirme l’état au retour${retourCalc().retenue?' et la retenue de '+MAD(retourCalc().retenue):''}.</p>${sigHTML()}`, !!S.sig]; },
+  ],
+  done(){
+    const isD=S.mode==='depart';
+    app.innerHTML=`<div class="va-done"><div class="ico">✅</div><h2>${isD?'Voiture remise':'Location clôturée'}</h2>
+      <p class="muted" style="margin:8px 0 20px">Parcours terminé en <b>${elapsed()}</b>${isD?'':' · '+S.loc.veh+' de nouveau disponible'}</p>
+      ${isD?'':`<div class="wa-preview" style="text-align:left;margin-bottom:12px"><div class="b">${esc(recuMsg())}</div></div><a class="btn-main btn-wa" href="${waLink(recuMsg())}" target="_blank">Envoyer le reçu par WhatsApp</a><div style="height:8px"></div>`}
+      <button class="btn-sec" onclick="S=fresh();render()">Retour à l’accueil</button></div>`;
+  },
+  fuel(i){ S.carb=i; render(); }, fuelR(i){ S.carbR=i; render(); },
+  addDmg(ret){
+    const zones=[].concat(...ZONES,ZONES_PLUS);
+    S.popup={title:ret?'Nouveau dégât':'Dégât déjà présent', zones, ret}; showDmgPopup();
+  }
+};
+function showDmgPopup(){
+  const P=S.popup; let zone=S.zoneSel||null, type=null;
+  const o=document.createElement('div'); o.className='overlay';
+  const draw=()=>{ o.innerHTML=`<div class="sheet"><h2>${P.title}</h2>
+    <p class="small bold muted">Où ?</p><div class="chips" style="margin-bottom:12px">${P.zones.map(z=>`<button class="chip ${zone===z?'on':''}" data-z="${z}">${z}</button>`).join('')}</div>
+    <p class="small bold muted">Quoi ?</p><div class="chips" style="margin-bottom:16px">${Object.keys(DMG_TYPES).map(t=>`<button class="chip ${type===t?'on':''}" data-t="${t}">${t}</button>`).join('')}</div>
+    <button class="btn-main" ${zone&&type?'':'disabled'} data-ok>📷 Photo et ajouter</button><button class="btn-sec" style="margin-top:8px" data-x>Annuler</button></div>`; };
+  draw();
+  o.onclick=e=>{ const b=e.target.closest('button'); if(e.target===o||b&&b.hasAttribute('data-x')){o.remove();S.popup=null;S.zoneSel=null;render();return;}
+    if(!b) return; if(b.dataset.z){zone=b.dataset.z;draw();} if(b.dataset.t){type=b.dataset.t;draw();}
+    if(b.hasAttribute('data-ok')){ takePhoto(zone,u=>{ const d={zone,type,photo:u,montant:P.ret?DMG_TYPES[type]:0}; (P.ret?S.degatsR:S.degats).push(d); o.remove(); S.popup=null; S.zoneSel=null; render(); }); } };
+  document.body.appendChild(o);
+}
+
+/* ------------------------------------------------------------------ */
+/* VARIANTE B — Fiche unique façon état des lieux papier + schéma      */
+/* ------------------------------------------------------------------ */
+const B = {
+  render(){
+    app.className='vb'; if(!S.mode){S.mode='depart';}
+    const isD=S.mode==='depart';
+    app.innerHTML = `<div class="vb-head"><div class="row"><h1>État des lieux</h1><span class="small timer">⏱ ${elapsed()}</span></div>
+      <div class="vb-tabs"><button class="${isD?'on':''}" onclick="B.mode('depart')">DÉPART</button><button class="${!isD?'on':''}" onclick="B.mode('retour')">RETOUR</button></div></div>
+      ${isD?B.dep():B.ret()}`;
+    mountSig();
+    window.onSigned=()=>render();
+  },
+  mode(m){ S=fresh(); S.mode=m; render(); },
+  sec(title, done, inner){ return `<div class="vb-sec"><h3>${title}<em class="${done?'':'todo'}">${done?'✓':'à remplir'}</em></h3><div class="vb-in">${inner}</div></div>`; },
+  dep(){
+    const R=S.resa, p=R?AGENCE.cat[R.cat]:null, nPh=Object.keys(S.photos).length;
+    const total=[!!R,S.piecesOk,nPh>=4,!!S.km&&S.carb!==null,!!S.cautionMontant&&!!S.cautionMode,!!S.feuillet,!!S.sig];
+    const nDone=total.filter(Boolean).length;
+    if(S.sent) return `<div class="vb-sec"><div class="vb-in" style="text-align:center;padding:30px 12px"><div style="font-size:50px">📄✅</div><h2>Contrat envoyé</h2><p class="muted" style="margin:8px 0 16px">Fiche remplie en <b>${elapsed()}</b></p><button class="btn-sec" onclick="B.mode('depart')">Nouvelle fiche</button></div></div>`;
+    return B.sec('1. Location', !!R, `<select class="vb-sel" onchange="S.resa=RESAS.find(x=>x.id===this.value)||null;S.cautionMontant=S.resa?AGENCE.cat[S.resa.cat].caution:null;startTimer();render()"><option value="">— Choisir la réservation du jour —</option>${RESAS.map(r=>`<option value="${r.id}" ${R===r?'selected':''}>${r.debut} · ${r.client} · ${r.veh}</option>`).join('')}</select>
+        ${R?`<p class="small" style="margin-top:8px">${R.veh} · <b>${R.immat}</b> · ${R.cat}<br>${R.debut} → ${R.fin} (${R.jours} j) · <b>${MAD(R.prix)} TTC</b></p>`:''}`)
+    + B.sec('2. Conducteur', S.piecesOk, `<label class="check" style="margin:0 0 8px"><input type="checkbox" ${S.piecesOk?'checked':''} onchange="S.piecesOk=this.checked;render()"><span>Permis et pièce d’identité <b>originaux vérifiés</b> (aucune copie gardée)</span></label><input class="inp" style="font-size:16px" placeholder="Conducteur additionnel (facultatif)" value="${esc(S.conducteur2)}" oninput="S.conducteur2=this.value">`)
+    + B.sec('3. Carrosserie — touchez une zone', nPh>=4, `${carSVG('B.zone', [...Object.keys(S.photos).map(z=>({zone:z,color:'#22863a'})), ...S.degats.map(d=>({zone:d.zone,color:'#d73a49'}))])}
+        <p class="small muted" style="text-align:center;margin:6px 0">🟢 photo prise · 🔴 dégât existant · ${nPh} photo(s), 4 minimum</p>
+        <div class="chips" style="justify-content:center">${ZONES_PLUS.map(z=>`<button class="chip ${S.photos[z]?'on':''}" onclick="B.zone('${z}')">${z}</button>`).join('')}</div>
+        ${S.degats.map(d=>`<div class="vb-dmg"><span class="dot" style="background:#d73a49"></span><div class="th"><img class="ph" src="${d.photo}"></div><span class="grow">${d.zone} — ${d.type}</span></div>`).join('')}`)
+    + B.sec('4. Compteurs', !!S.km&&S.carb!==null, `<label class="field"><span>Kilométrage (dernier : ${KM(R?R.km:null)})</span><input class="inp" inputmode="numeric" value="${esc(S.km)}" onchange="S.km=this.value.replace(/\\D/g,'');render()"></label><span class="small bold muted">Carburant</span>${fuelHTML(S.carb,'B.fuel')}`)
+    + B.sec('5. Caution', !!S.cautionMontant&&!!S.cautionMode, `<div class="vb-grid"><label class="field" style="margin:0"><span>Montant ${p?'(prévu '+MAD(p.caution)+')':''}</span><input class="inp" inputmode="numeric" value="${S.cautionMontant??''}" onchange="S.cautionMontant=+this.value||null;render()"></label>
+        <label class="field" style="margin:0"><span>Mode</span><select class="vb-sel" onchange="S.cautionMode=this.value||null;render()"><option value="">—</option>${CAUTION_MODES.map(m=>`<option ${S.cautionMode===m?'selected':''}>${m}</option>`).join('')}</select></label></div>
+        ${p?`<p class="small muted" style="margin-top:6px">Franchise ${R.cat} : ${MAD(p.franchise)}</p>`:''}`)
+    + B.sec('6. Carnet papier', !!S.feuillet, `<label class="field" style="margin:0"><span>N° du feuillet (carnet à duplicata, toujours rempli à la main)</span><input class="inp" inputmode="numeric" value="${esc(S.feuillet)}" placeholder="004513" onchange="S.feuillet=this.value;render()"></label>`)
+    + B.sec('7. Signature du client', !!S.sig, sigHTML())
+    + `<div class="vb-foot"><span class="grow small">${nDone}/7 rubriques</span><button ${departOk()?'':'disabled'} onclick="B.send()">Signer et envoyer ▸</button></div>`;
+  },
+  zone(z){
+    if(S.mode==='retour'){ S.zoneSel=z; S.popup={title:'Nouveau dégât — '+z, zones:[z], ret:true}; showDmgPopup(); return; }
+    const o=document.createElement('div'); o.className='overlay';
+    o.innerHTML=`<div class="sheet vb-pop"><h2>${z}</h2><button class="btn-main" data-p>📷 ${S.photos[z]?'Reprendre la photo':'Photo de la zone'}</button><div style="height:8px"></div><button class="btn-main" style="background:#d73a49" data-d>⚠️ Signaler un dégât ici</button><div style="height:8px"></div><button class="btn-sec" data-x>Fermer</button></div>`;
+    o.onclick=e=>{ const b=e.target.closest('button'); if(e.target===o||b&&b.hasAttribute('data-x')){o.remove();return;}
+      if(b&&b.hasAttribute('data-p')){ takePhoto(z,u=>{S.photos[z]=u;startTimer();o.remove();render();}); }
+      if(b&&b.hasAttribute('data-d')){ o.remove(); S.zoneSel=z; S.popup={title:'Dégât existant — '+z,zones:[z],ret:false}; showDmgPopup(); } };
+    document.body.appendChild(o);
+  },
+  fuel(i){S.carb=i;render();}, fuelR(i){S.carbR=i;render();},
+  send(){ S.heure=now(); const o=document.createElement('div'); o.className='overlay';
+    o.innerHTML=`<div class="sheet vb-pop"><h2>Envoyer le contrat</h2><p class="small muted">À ${S.resa.client} · ${S.resa.tel} · départ ${S.heure}</p><div class="wa-preview" style="margin:10px 0"><div class="b">${esc(contratMsg())}</div></div>
+      <a class="btn-main btn-wa" target="_blank" href="${waLink(contratMsg())}" data-s>Envoyer par WhatsApp</a><div style="height:8px"></div><button class="btn-sec" data-s>Pas de WhatsApp — terminer</button></div>`;
+    o.onclick=e=>{ const b=e.target.closest('[data-s]'); if(e.target===o){o.remove();return;} if(b){ S.sent=true; S.tEnd=Date.now(); setTimeout(()=>{o.remove();render();},200);} };
+    document.body.appendChild(o); },
+  ret(){
+    const L=S.loc, c=retourCalc();
+    if(S.decision==='clos') return `<div class="vb-sec"><div class="vb-in" style="text-align:center;padding:24px 12px"><div style="font-size:50px">🔑✅</div><h2>Location clôturée</h2><p class="muted" style="margin:8px 0 12px">en <b>${elapsed()}</b> · ${L.veh} disponible</p><div class="wa-preview" style="text-align:left"><div class="b">${esc(recuMsg())}</div></div><a class="btn-main btn-wa" style="margin-top:10px" target="_blank" href="${waLink(recuMsg())}">Envoyer le reçu par WhatsApp</a><div style="height:8px"></div><button class="btn-sec" onclick="B.mode('retour')">Nouvelle fiche</button></div></div>`;
+    const ready = L && S.kmR && S.carbR!==null && !c.kmIncoherent && S.sig;
+    return B.sec('1. Location en cours', !!L, `<select class="vb-sel" onchange="S.loc=LOCS.find(x=>x.id===this.value)||null;startTimer();render()"><option value="">— Choisir la voiture qui revient —</option>${LOCS.map(l=>`<option value="${l.id}" ${L===l?'selected':''}>${l.immat} · ${l.veh} · ${l.client}</option>`).join('')}</select>
+        ${L?`<p class="small" style="margin-top:8px">Sortie ${L.depart} · retour prévu ${L.finPrevue}<br>Feuillet N° ${L.feuillet} · caution ${MAD(L.caution)} (${L.cautionMode})</p>`:''}`)
+    + (!L?'':
+      B.sec('2. Compteurs : départ → retour', S.kmR&&S.carbR!==null&&!c.kmIncoherent, `<div class="vb-grid"><div><span class="small muted">Départ</span><div class="bold">${KM(L.kmD)}</div></div><label class="field" style="margin:0"><span>Retour</span><input class="inp" inputmode="numeric" value="${esc(S.kmR)}" onchange="S.kmR=this.value.replace(/\\D/g,'');render()"></label></div>
+        ${c.kmR?`<p class="small" style="margin:6px 0 10px">${c.kmIncoherent?'⚠️ Inférieur au départ':KM(c.parcourus)+' parcourus'}</p>`:'<div style="height:10px"></div>'}
+        <span class="small bold muted">Carburant (repère bleu = départ)</span>${fuelHTML(S.carbR,'B.fuelR',L.carbD)}`)
+      + B.sec('3. Carrosserie : touchez une zone abîmée', true, `${carSVG('B.zone', [...L.degatsD.map(d=>({zone:d.zone,color:'#959da5'})), ...S.degatsR.map(d=>({zone:d.zone,color:'#d73a49'}))])}
+        <p class="small muted" style="text-align:center;margin:6px 0">⚪ déjà présent au départ · 🔴 nouveau</p>
+        <div class="chips" style="justify-content:center;margin-bottom:6px">${ZONES_PLUS.map(z=>`<button class="chip" onclick="B.zone('${z}')">${z}</button>`).join('')}</div>
+        ${L.degatsD.map(d=>`<div class="vb-dmg"><span class="dot" style="background:#959da5"></span><span class="grow">${d.zone} — ${d.type} <span class="muted">(${d.note})</span></span></div>`).join('')}
+        ${S.degatsR.map((d,i)=>`<div class="vb-dmg"><span class="dot" style="background:#d73a49"></span><div class="th"><img class="ph" src="${d.photo}"></div><span class="grow">${d.zone} — ${d.type}</span><input class="inp" style="width:90px;font-size:15px;padding:6px" inputmode="numeric" value="${d.montant}" onchange="S.degatsR[${i}].montant=+this.value||0;render()"></div>`).join('')}`)
+      + B.sec('4. Caution', true, `<table style="width:100%;font-size:15px;border-collapse:collapse">
+          <tr><td>Caution reçue (${L.cautionMode})</td><td class="right">${MAD(L.caution)}</td></tr>
+          <tr><td>− Carburant ${c.manque?c.manque+'/8':''}</td><td class="right">${MAD(c.fraisCarb)}</td></tr>
+          <tr><td>− Dégâts ${c.totDegats>c.franchise?'(plafond franchise)':''}</td><td class="right">${MAD(c.degatsPlaf)}</td></tr>
+          <tr style="border-top:2px solid #3b3a36;font-weight:800"><td>À rendre</td><td class="right">${MAD(c.rendu)}</td></tr></table>
+          <label class="check" style="margin:10px 0 0"><input type="checkbox" ${S.decision==='attente'?'checked':''} onchange="S.decision=this.checked?'attente':null;render()"><span>Garder la caution en attente du devis garage</span></label>`)
+      + B.sec('5. Signature du client', !!S.sig, sigHTML())
+      + `<div class="vb-foot"><span class="grow small">${S.decision==='attente'?'Caution conservée':'Rendre '+MAD(c.rendu)}</span><button ${ready?'':'disabled'} onclick="S.heure=now();S.tEnd=Date.now();S.decision='clos';render();scrollTo(0,0)">Clôturer ▸</button></div>`);
+  }
+};
+
+/* ------------------------------------------------------------------ */
+/* VARIANTE C — Fil de discussion façon WhatsApp                       */
+/* ------------------------------------------------------------------ */
+const C = {
+  render(){
+    app.className='vc';
+    if(!S.chat.length) C.start();
+    const q = C.q[S.step] ? C.q[S.step]() : null;
+    app.innerHTML = `<div class="vc-head"><div class="av">V</div><div class="grow"><div class="n">Vehix</div><div class="small" style="opacity:.8">${S.mode?(S.mode==='depart'?'Départ en cours':'Retour en cours'):'Assistant de l’agence'}</div></div><span class="timer small">${S.t0?'⏱ '+elapsed():''}</span></div>
+      <div class="vc-thread">${S.chat.map(m=>`<div class="vc-b ${m.me?'me':'bot'}">${m.html}<span class="tm">${m.t}${m.me?' ✓✓':''}</span></div>`).join('')}</div>
+      ${q?`<div class="vc-reply">${q}</div>`:''}`;
+    mountSig();
+    window.onSigned = ()=>{ const b=document.getElementById('vc-sigok'); if(b) b.disabled=false; };
+    setTimeout(()=>window.scrollTo(0,document.body.scrollHeight),30);
+  },
+  say(html){ S.chat.push({me:false,html,t:now()}); },
+  me(html){ S.chat.push({me:true,html,t:now()}); },
+  start(){ C.say('Salam 👋 Que se passe-t-il sur le parking ?'); S.step='mode'; },
+  go(step){ S.step=step; render(); },
+  q:{
+    mode:()=>`<div class="chips"><button class="chip pri" onclick="C.me('🚗 Une voiture part');S.mode='depart';startTimer();C.say('Pour quel client ?');C.go('resa')">🚗 Une voiture part</button><button class="chip pri" onclick="C.me('🔑 Une voiture revient');S.mode='retour';startTimer();C.say('Quelle voiture revient ?');C.go('loc')">🔑 Une voiture revient</button></div>`,
+    resa:()=>`<div class="chips">${RESAS.map(r=>`<button class="chip" onclick="C.pickResa('${r.id}')">${r.client.split(' ')[0]} · ${r.veh}</button>`).join('')}</div>`,
+    pieces:()=>`<div class="chips"><button class="chip pri" onclick="S.piecesOk=true;C.me('✅ Originaux vérifiés');C.say('Faites le tour de la voiture et envoyez les photos 📸 (4 minimum : avant, arrière, deux côtés).');C.go('photos')">✅ Vérifiés</button><button class="chip" onclick="C.me('Il manque une pièce');C.say('Sans permis original, la voiture ne peut pas partir. Revenez quand le client l’a avec lui.');S.step='mode';C.say('Autre chose ?');render()">Il manque une pièce</button></div>`,
+    photos:()=>`<div class="vc-cam"><button class="camb" onclick="C.photo()">📷</button><div class="grow small">${S.extraPhotos.length} photo(s)${S.extraPhotos.length>=4?' — c’est bon !':' — encore '+(4-S.extraPhotos.length)}</div>${S.extraPhotos.length>=4?`<button class="chip pri" onclick="C.photosDone()">Terminé ▸</button>`:''}</div>`,
+    dmg:()=>`<div class="chips"><button class="chip pri" onclick="C.me(S.degats.length?'C’est tout':'Aucun');C.say('Kilométrage au compteur ? (dernier relevé : ${KM(S.resa.km)})');C.go('km')">${S.degats.length?'C’est tout ▸':'Aucun'}</button>${[].concat(...ZONES,ZONES_PLUS).filter(z=>z!=='Toit / vitres').map(z=>`<button class="chip" onclick="C.dmgZone('${z}')">${z}</button>`).join('')}</div>`,
+    km:()=>`<div class="vc-send"><input class="inp" id="vc-in" inputmode="numeric" placeholder="ex. ${S.mode==='depart'?S.resa.km+12:S.loc.kmD+640}"><button onclick="C.km()">➤</button></div>`,
+    carb:()=>fuelHTML(null,'C.carb'),
+    caution:()=>{ const p=AGENCE.cat[S.resa.cat]; return `<div class="chips">${CAUTION_MODES.map(m=>`<button class="chip pri" onclick="C.caution('${m}',${p.caution})">${MAD(p.caution)} · ${m}</button>`).join('')}<button class="chip" onclick="C.cautionAutre()">Autre montant</button></div>`; },
+    feuillet:()=>`<div class="vc-send"><input class="inp" id="vc-in" inputmode="numeric" placeholder="N° du feuillet papier"><button onclick="C.feuillet()">➤</button></div>`,
+    sig:()=>`${sigHTML()}<button class="btn-main" id="vc-sigok" style="margin-top:8px" ${S.sig?'':'disabled'} onclick="C.signed()">Valider la signature</button>`,
+    send:()=>`<a class="btn-main btn-wa" target="_blank" href="${waLink(S.mode==='depart'?contratMsg():recuMsg())}" onclick="C.sent()">Envoyer au client sur WhatsApp</a><button class="btn-sec" style="margin-top:6px" onclick="C.sent()">Pas de WhatsApp</button>`,
+    loc:()=>`<div class="chips">${LOCS.map(l=>`<button class="chip" onclick="C.pickLoc('${l.id}')">${l.immat} · ${l.veh}</button>`).join('')}</div>`,
+    rphotos:()=>`<div class="vc-cam"><button class="camb" onclick="C.photo()">📷</button><div class="grow small">${S.extraPhotos.length} photo(s)</div>${S.extraPhotos.length>=1?`<button class="chip pri" onclick="C.rphotosDone()">Terminé ▸</button>`:''}</div>`,
+    rdmg:()=>`<div class="chips"><button class="chip pri" onclick="C.me(S.degatsR.length?'C’est tout':'Rien de nouveau');C.cautionR()">${S.degatsR.length?'C’est tout ▸':'Rien de nouveau'}</button>${[].concat(...ZONES,ZONES_PLUS).filter(z=>z!=='Toit / vitres').map(z=>`<button class="chip" onclick="C.dmgZone('${z}',true)">${z}</button>`).join('')}</div>`,
+    rcaution:()=>{ const c=retourCalc(); return `<div class="chips"><button class="chip pri" onclick="S.decision='rendre';C.me('${c.retenue?'OK, je rends '+MAD(c.rendu):'Je rends tout'}');C.say('Le client signe pour confirmer 👇');C.go('sig')">${c.retenue?'OK, rendre '+MAD(c.rendu):'Tout rendre ('+MAD(c.rendu)+')'}</button><button class="chip" onclick="C.retAutre()">Autre montant</button><button class="chip" onclick="S.decision='attente';C.me('Je garde la caution en attente du devis');C.say('Noté. Le client signe pour confirmer 👇');C.go('sig')">Attendre le devis</button></div>`; },
+    fin:()=>`<button class="btn-main" onclick="S=fresh();render()">Nouveau départ ou retour</button>`
+  },
+  pickResa(id){ S.resa=RESAS.find(r=>r.id===id); S.cautionMontant=AGENCE.cat[S.resa.cat].caution; C.me(S.resa.client); C.say(`${S.resa.veh} · <b>${S.resa.immat}</b>\n${S.resa.debut} → ${S.resa.fin} · ${MAD(S.resa.prix)} TTC\n\nAvez-vous vérifié le permis et la pièce d’identité <b>originaux</b> ? (aucune copie n’est gardée)`); C.go('pieces'); },
+  photo(){ const n=S.extraPhotos.length; const lab=(S.mode==='depart'?ANGLES:['Avant','Côté droit','Arrière','Côté gauche','Compteur'])[n%8]||'Photo';
+    takePhoto(lab,u=>{ S.extraPhotos.push(u); if(S.mode==='depart') S.photos[lab]=u; else S.photosR[lab]=u; render(); }); },
+  pics(){ return `<div class="vc-pics">${S.extraPhotos.map(u=>`<img src="${u}">`).join('')}</div>`; },
+  photosDone(){ C.me(C.pics()); S.extraPhotos=[]; C.say('Bien reçu ✅ Des dégâts déjà présents à signaler ?'); C.go('dmg'); },
+  dmgZone(z,ret){ const o=document.createElement('div'); o.className='overlay';
+    o.innerHTML=`<div class="sheet"><h2>${z}</h2><div class="chips">${Object.keys(DMG_TYPES).map(t=>`<button class="chip" data-t="${t}">${t}</button>`).join('')}</div><button class="btn-sec" style="margin-top:12px" data-x>Annuler</button></div>`;
+    o.onclick=e=>{ const b=e.target.closest('button'); if(e.target===o||b&&b.hasAttribute('data-x')){o.remove();return;} if(b&&b.dataset.t){ const t=b.dataset.t; o.remove(); takePhoto(z,u=>{ const d={zone:z,type:t,photo:u,montant:ret?DMG_TYPES[t]:0}; (ret?S.degatsR:S.degats).push(d); C.me(`<img src="${u}" style="max-width:160px">⚠️ ${z} — ${t}`); C.say(ret?`Estimation : ${MAD(d.montant)} (ajustable à l’étape caution). Autre dégât ?`:'Noté. Autre dégât ?'); render(); }); } };
+    document.body.appendChild(o); },
+  km(){ const v=(document.getElementById('vc-in').value||'').replace(/\D/g,''); if(!v) return;
+    if(S.mode==='depart'){ S.km=v; C.me(KM(+v)); C.say('Niveau de carburant ?'); C.go('carb'); }
+    else { S.kmR=v; const c=retourCalc(); C.me(KM(+v)); if(c.kmIncoherent){ C.say(`⚠️ C’est moins qu’au départ (${KM(S.loc.kmD)}). Vérifiez le compteur.`); render(); return; } C.say(`${KM(c.parcourus)} parcourus. Niveau de carburant ? (départ : ${huit(S.loc.carbD)})`); C.go('carb'); } },
+  carb(i){ if(S.mode==='depart'){ S.carb=i; C.me('⛽ '+huit(i)); const p=AGENCE.cat[S.resa.cat]; C.say(`Caution ${S.resa.cat} : ${MAD(p.caution)} (franchise ${MAD(p.franchise)}). Comment le client paie-t-il ?`); C.go('caution'); }
+    else { S.carbR=i; const c=retourCalc(); C.me('⛽ '+huit(i)); C.say((c.manque?`Il manque ${c.manque}/8 → ${MAD(c.fraisCarb)}.\n`:'Carburant OK ✅\n')+'Envoyez quelques photos du retour 📸'); C.go('rphotos'); } },
+  caution(m,v){ S.cautionMode=m; S.cautionMontant=v; C.me(`💰 ${MAD(v)} · ${m}`); C.say('Remplissez le carnet papier comme d’habitude et donnez-moi le numéro du feuillet 📒'); C.go('feuillet'); },
+  cautionAutre(){ const v=prompt('Montant de la caution (MAD)', S.cautionMontant); if(!v) return; const m=prompt('Mode : Espèces, Chèque, Empreinte CB ou Virement','Espèces')||'Espèces'; C.caution(m,+v.replace(/\D/g,'')); },
+  feuillet(){ const v=document.getElementById('vc-in').value.trim(); if(!v) return; S.feuillet=v; C.me('📒 N° '+esc(v)); C.say(`Récap :\n• ${S.resa.client} — ${S.resa.veh}\n• ${KM(S.km)} · ${huit(S.carb)} · ${Object.keys(S.photos).length} photos · ${S.degats.length} dégât(s)\n• ${MAD(S.resa.prix)} TTC · caution ${MAD(S.cautionMontant)}\n\nLe client signe ici 👇`); C.go('sig'); },
+  signed(){ C.me('✍️ Signé'); if(S.mode==='depart'){ S.heure=now(); C.say(`Contrat prêt ✅ départ à ${S.heure}. On l’envoie à ${S.resa.client.split(' ')[0]} (${S.resa.tel}) ?`); }
+    else { S.heure=now(); C.say(`Location clôturée ✅ à ${S.heure}. ${S.loc.veh} de nouveau disponible. On envoie le reçu ?`); } C.go('send'); },
+  sent(){ S.tEnd=Date.now(); C.me(S.mode==='depart'?'📄 Contrat envoyé':'🧾 Reçu envoyé'); C.say(`Terminé en ${elapsed()} 👍`); setTimeout(()=>C.go('fin'),300); },
+  pickLoc(id){ S.loc=LOCS.find(l=>l.id===id); const L=S.loc; C.me(`${L.immat} · ${L.veh}`); C.say(`${L.client} · sortie ${L.depart}\nCaution ${MAD(L.caution)} (${L.cautionMode})${L.degatsD.length?'\nDéjà noté au départ : '+L.degatsD.map(d=>d.zone+' ('+d.type+')').join(', '):''}\n\nKilométrage au compteur ? (départ : ${KM(L.kmD)})`); C.go('km'); },
+  rphotosDone(){ C.me(C.pics()); S.extraPhotos=[]; C.say('Des nouveaux dégâts ?'); C.go('rdmg'); },
+  cautionR(){ const c=retourCalc(), L=S.loc; C.say(`Caution : ${MAD(L.caution)} (${L.cautionMode})\n− carburant ${MAD(c.fraisCarb)}\n− dégâts ${MAD(c.degatsPlaf)}${c.totDegats>c.franchise?' (plafond franchise)':''}\n= <b>à rendre ${MAD(c.rendu)}</b>`); C.go('rcaution'); },
+  retAutre(){ const v=prompt('Montant à retenir (MAD)', retourCalc().retenue); if(v===null) return; S.retenueManuelle=+v.replace(/\D/g,'')||0; S.decision='rendre'; const c=retourCalc(); C.me(`Je retiens ${MAD(c.retenue)}, je rends ${MAD(c.rendu)}`); C.say('Le client signe pour confirmer 👇'); C.go('sig'); }
+};
+
+/* ------------------------------------------------------------------ */
+/* Aiguillage + barre de prototype                                     */
+/* ------------------------------------------------------------------ */
+const V = {A,B,C};
+function render(){ V[cur].render(); document.getElementById('pb-lbl').innerHTML = `${cur} · ${NAMES[cur]}<small>prototype · données fictives</small>`; }
+function setVariant(v){
+  cur=v; S=fresh();
+  const u=new URL(location.href); u.searchParams.set('variant',v); history.replaceState(null,'',u);
+  window.scrollTo(0,0); render();
+}
+const cycle = d => setVariant(VARIANTS[(VARIANTS.indexOf(cur)+d+VARIANTS.length)%VARIANTS.length]);
+document.getElementById('pb-prev').onclick=()=>cycle(-1);
+document.getElementById('pb-next').onclick=()=>cycle(1);
+document.addEventListener('keydown',e=>{ if(e.target.closest&&e.target.closest('input,textarea,select,[contenteditable]')) return; if(e.key==='ArrowLeft') cycle(-1); if(e.key==='ArrowRight') cycle(1); });
+document.getElementById('pb-info').onclick=()=>showInfo(true);
+
+function showInfo(withState){
+  const o=document.createElement('div'); o.className='overlay';
+  const st = JSON.stringify(S,(k,v)=>typeof v==='string'&&(v.startsWith('data:')||v.startsWith('blob:'))?'[photo]':(k==='chat'?`[${v.length} messages]`:v),2);
+  o.innerHTML=`<div class="sheet"><h2>Prototype Vehix 🚗</h2>
+    <p>Ceci est une <b>maquette à tester</b>, pas l’application finale. Les clients et voitures sont fictifs, <b>rien n’est enregistré</b> et aucun message ne part sans que vous appuyiez sur WhatsApp.</p>
+    <ul><li>Il y a <b>3 versions</b> du même parcours : A, B et C. Changez de version avec les flèches ◀ ▶ en bas.</li>
+    <li>Dans chaque version, faites <b>un départ</b> puis <b>un retour</b>, comme sur votre parking.</li>
+    <li>Le chronomètre ⏱ mesure le temps du parcours.</li>
+    <li>Dites à voix haute ce qui vous ralentit, ce qui manque, ce qui est inutile.</li></ul>
+    <label class="check"><input type="checkbox" ${demoPhotos?'checked':''} onchange="demoPhotos=this.checked"><span>Photos simulées (décochez pour utiliser l’appareil photo du téléphone)</span></label>
+    ${withState?`<details><summary class="small muted">Données saisies (pour l’équipe)</summary><pre>${esc(st)}</pre></details>`:''}
+    <button class="btn-main" style="margin-top:12px" data-x>${withState?'Fermer':'Commencer'}</button></div>`;
+  o.onclick=e=>{ if(e.target===o||e.target.hasAttribute('data-x')) o.remove(); };
+  document.body.appendChild(o);
+}
+render();
+if(qs.get('intro')!=='0') showInfo(false);
+</script>
+</body>
+</html>
